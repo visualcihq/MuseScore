@@ -69,6 +69,8 @@ jobs:
           mv vtests_current/pngs visualci-out/scores
           mv vtests_current/pngs_small visualci-out/scores_small
           mv vtests_current/pngs_gp_small visualci-out/gp_small
+          # Only the pictures: the generator also writes its logs and job lists.
+          find visualci-out -type f ! -name '*.png' -delete
           find visualci-out -name '*.png' | wc -l
 
       - uses: DocSpring/visualci/clients/github-action@v0.2.33
