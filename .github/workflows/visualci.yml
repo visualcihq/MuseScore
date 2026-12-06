@@ -1,0 +1,77 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  vtests:
+    name: Build and render the vtests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore ccache files
+        id: restore-ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-visualci-ccache-
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-visualci-ccache-
+
+      - name: Setup ccache
+        run: |
+          sudo apt-get install -y ccache
+          bash ./muse/buildscripts/ci/tools/setup_ccache_config.sh
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.11.2
+          host: 'linux'
+          target: 'desktop'
+          arch: 'linux_gcc_64'
+          modules: 'qt5compat qtnetworkauth qtshadertools qtwebsockets'
+          cache: true
+
+      - name: Setup environment
+        run: bash ./buildscripts/ci/linux/setup.sh
+
+      # The same build the "Check: Visual Tests (vtest)" workflow makes.
+      - name: Build and Pack
+        run: bash ./buildscripts/ci/vtests/build_and_pack.sh
+
+      - name: Save ccache files
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.restore-ccache.outputs.cache-primary-key }}${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ github.workspace }}/.ccache
+
+      - name: Generate the vtest PNGs
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          QT_QPA_PLATFORM: offscreen
+          MU_QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 imagemagick
+          mkdir vtests_current
+          cp build.artifacts/MuseScore-Studio-vtest.AppImage vtests_current/
+          ./buildscripts/ci/vtests/generate_pngs.sh ./vtests_current
+          mkdir visualci-out
+          mv vtests_current/pngs visualci-out/scores
+          mv vtests_current/pngs_small visualci-out/scores_small
+          mv vtests_current/pngs_gp_small visualci-out/gp_small
+          find visualci-out -name '*.png' | wc -l
+
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
